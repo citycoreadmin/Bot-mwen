@@ -1,0 +1,27 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dashboard/data/
+.botmwen.pid
+npm-debug.log*
+
+# Private credentials, certificates, and local-only configuration
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.p8
+*.der
+*.crt
+*.cer
+*.mobileprovision
+.npmrc
+.netrc
+id_rsa*
+id_ed25519*
+*-service-account*.json
+service-account*.json
+secrets/
+credentials/

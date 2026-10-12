@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10131c">
+  <title>BOT MWEN — Ticket dashboard</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #10131c;
+      --sidebar: #141823;
+      --surface: #191e2a;
+      --surface-raised: #1e2432;
+      --border: #2b3141;
+      --text: #f2f3f8;
+      --muted: #9299ad;
+      --accent: #8174f5;
+      --accent-hover: #968bff;
+      --green: #49c99a;
+      --red: #ff727c;
+      --radius: 15px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    a { color: inherit; }
+    .hidden { display: none !important; }
+    .shell { min-height: 100vh; display: flex; }
+    .sidebar {
+      width: 248px; flex: 0 0 248px; background: var(--sidebar); border-right: 1px solid var(--border);
+      padding: 26px 16px; display: flex; flex-direction: column; gap: 30px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 0 10px; }
+    .brand-mark {
+      width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px;
+      background: linear-gradient(145deg, #958aff, #6555e7); font-size: 19px;
+      box-shadow: 0 8px 24px #6658e833;
+    }
+    .brand-name { font-size: 14px; font-weight: 800; letter-spacing: .09em; }
+    .brand-sub { color: var(--muted); font-size: 11px; margin-top: 3px; }
+    .nav-label { color: #697187; font-size: 10px; font-weight: 800; letter-spacing: .12em; padding: 0 11px; margin-bottom: 9px; }
+    .nav { display: grid; gap: 5px; }
+    .nav button {
+      border: 0; background: transparent; color: #aeb4c4; text-align: left; padding: 11px 12px;
+      border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 11px; font-size: 13px;
+    }
+    .nav button:hover { background: #ffffff08; color: var(--text); }
+    .nav button.active { color: #c0baff; background: #8174f51b; }
+    .nav-icon { width: 19px; text-align: center; font-size: 15px; }
+    .sidebar-bottom { margin-top: auto; }
+    .server-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
+    .server-label { color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+    .server-name { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+    .main { min-width: 0; flex: 1; }
+    .topbar {
+      height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 15px;
+      padding: 0 36px; border-bottom: 1px solid var(--border); background: #10131ccc;
+    }
+    .crumb { color: var(--muted); font-size: 12px; }
+    .user { display: flex; gap: 10px; align-items: center; color: #cdd1dd; font-size: 13px; }
+    .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--surface-raised); object-fit: cover; }
+    .content { max-width: 1220px; margin: auto; padding: 34px 36px 70px; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 25px; }
+    h1 { font-size: clamp(25px, 3vw, 32px); letter-spacing: -.04em; margin: 0; }
+    h2 { font-size: 17px; margin: 0; letter-spacing: -.02em; }
+    h3 { font-size: 14px; margin: 0; }
+    .subtitle { color: var(--muted); font-size: 13px; margin: 8px 0 0; line-height: 1.55; }
+    .eyebrow { color: #a89fff; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 9px; }
+    .grid { display: grid; gap: 16px; }
+    .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 25px 0; }
+    .stat, .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+    .stat { padding: 19px 20px; }
+    .stat-top { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+    .stat-icon { font-size: 16px; }
+    .stat-value { font-size: 29px; letter-spacing: -.04em; font-weight: 750; margin-top: 14px; }
+    .stat-foot { color: var(--muted); font-size: 11px; margin-top: 4px; }
+    .card { padding: 21px; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 18px; }
+    .card-head .subtitle { margin-top: 5px; }
+    .two-col { grid-template-columns: 1.15fr .85fr; }
+    .quick-link { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 13px 0; border-top: 1px solid var(--border); }
+    .quick-link:first-of-type { border-top: 0; }
+    .quick-link strong { display: block; font-size: 13px; }
+    .quick-link span { color: var(--muted); display: block; font-size: 11px; margin-top: 4px; }
+    .button {
+      border: 1px solid transparent; border-radius: 9px; padding: 10px 14px; background: var(--accent);
+      color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; transition: .15s ease;
+    }
+    .button:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .button:disabled { opacity: .55; cursor: wait; transform: none; }
+    .button.secondary { color: #d7daE5; background: var(--surface-raised); border-color: var(--border); }
+    .button.secondary:hover { background: #292f40; }
+    .button.danger { color: #ff9da4; background: #ff727c15; border-color: #ff727c30; }
+    .button.small { padding: 7px 10px; font-size: 11px; }
+    .button-row { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .field { display: grid; gap: 7px; min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    .field label, .field-label { color: #cdd1dd; font-size: 12px; font-weight: 650; }
+    .hint { color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .role-picker { position: relative; }
+    .role-picker-trigger {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; background: #121620;
+      color: var(--text); text-align: left; cursor: pointer; font-size: 12px;
+    }
+    .role-picker-trigger:hover, .role-picker-trigger[aria-expanded="true"] { border-color: #8174f5a6; }
+    .role-picker-menu {
+      position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; right: 0;
+      padding: 10px; border: 1px solid var(--border); border-radius: 11px;
+      background: var(--surface-raised); box-shadow: 0 14px 32px #0008;
+    }
+    .role-picker-menu input[type="search"] { margin-bottom: 8px; }
+    .role-options { display: grid; gap: 3px; max-height: 220px; overflow-y: auto; }
+    .role-option { display: flex; align-items: center; gap: 9px; padding: 8px; border-radius: 7px; color: #d4d7e2; font-size: 12px; cursor: pointer; }
+    .role-option:hover { background: #ffffff0a; }
+    .role-option input { width: 15px; height: 15px; flex: none; margin: 0; accent-color: var(--accent); }
+    .role-picker-count { margin: 8px 2px 0; color: var(--muted); font-size: 10px; }
+    .selected-role-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .selected-role { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid #8174f548; border-radius: 20px; background: #8174f51a; color: #d4d0ff; font-size: 11px; }
+    .selected-role button { border: 0; padding: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; }
+    input, select, textarea {
+      width: 100%; color: var(--text); background: #121620; border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 11px; outline: none; font-size: 12px;
+    }
+    input:focus, select:focus, textarea:focus { border-color: #8174f5a6; box-shadow: 0 0 0 3px #8174f51b; }
+    textarea { min-height: 85px; resize: vertical; line-height: 1.5; }
+    select option { background: #191e2a; }
+    .button-card { border: 1px solid var(--border); background: #151a25; border-radius: 12px; padding: 17px; margin-top: 14px; }
+    .button-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+    .button-card-title { font-size: 12px; color: #b9bdcc; font-weight: 750; }
+    .question-list { display: grid; gap: 10px; }
+    .question-row { border: 1px solid #2b3141; border-radius: 10px; padding: 12px; background: #191e2a; }
+    .question-row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 11px; color: var(--muted); font-size: 11px; }
+    .check { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #c3c7d4; }
+    .check input { width: 15px; height: 15px; accent-color: var(--accent); }
+    .tag { display: inline-flex; align-items: center; gap: 6px; background: #8174f51a; color: #c0baff; padding: 5px 9px; border-radius: 20px; font-size: 10px; font-weight: 700; }
+    .tag.green { background: #49c99a17; color: #73ddb5; }
+    .tag.red { background: #ff727c17; color: #ff929a; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 600px; }
+    th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #858da2; font-weight: 750; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    td { padding: 13px 12px; border-bottom: 1px solid #252b38; color: #d4d7e2; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .empty { color: var(--muted); padding: 30px 14px; text-align: center; font-size: 12px; }
+    .notice { padding: 12px 14px; border: 1px solid #8174f548; border-radius: 10px; color: #c9c5ff; background: #8174f511; font-size: 12px; line-height: 1.5; margin-bottom: 17px; }
+    .notice.error { color: #ff9da4; border-color: #ff727c45; background: #ff727c12; }
+    .toast { position: fixed; z-index: 5; right: 25px; bottom: 24px; max-width: min(420px, calc(100vw - 36px)); background: #262c3b; border: 1px solid #41485a; border-radius: 11px; padding: 13px 16px; box-shadow: 0 10px 30px #0007; font-size: 12px; }
+    .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at top, #252144 0, var(--bg) 50%); }
+    .login-card { width: min(450px, 100%); padding: 32px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 24px 80px #0005; }
+    .login-card .brand { padding: 0; margin-bottom: 30px; }
+    .login-card h1 { font-size: 25px; }
+    .login-card .subtitle { margin: 11px 0 23px; }
+    .login-card .button { width: 100%; padding: 13px; margin-top: 8px; }
+    .setup { padding: 13px; margin-top: 15px; background: #11151e; border-radius: 10px; color: var(--muted); font-size: 11px; line-height: 1.7; }
+    .setup code { color: #d2ceff; }
+    .picker-page { width: min(1050px, 100%); padding: 25px; }
+    .picker-top { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:35px; }
+    .server-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; margin-top:24px; }
+    .server-item { display:flex; align-items:center; gap:13px; min-width:0; padding:16px; background:var(--surface); border:1px solid var(--border); border-radius:13px; }
+    .server-icon { width:46px; height:46px; flex:none; display:grid; place-items:center; border-radius:14px; background:#272d3b; color:#c4c9d8; font-size:18px; font-weight:750; object-fit:cover; }
+    .server-details { flex:1; min-width:0; }
+    .server-details strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+    .server-details span { display:block; margin-top:5px; color:var(--muted); font-size:10px; }
+    .button.manage { color:#10251c; background:#57d69b; }
+    .button.manage:hover { background:#73e6b0; }
+    .section-heading { display:flex; align-items:center; gap:9px; margin:26px 0 0; color:#dfe2ec; font-size:14px; }
+    .section-heading small { color:var(--muted); font-size:11px; font-weight:500; }
+    .picker-empty { padding:23px; color:var(--muted); background:var(--surface); border:1px solid var(--border); border-radius:12px; font-size:12px; }
+    .server-picker { min-height:100vh; display:grid; place-items:start center; padding:22px; background:radial-gradient(ellipse at top, #252144 0, var(--bg) 55%); }
+    .loading { text-align: center; color: var(--muted); padding: 100px 24px; font-size: 13px; }
+    @media (max-width: 1000px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .two-col { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      .sidebar { width: 65px; flex-basis: 65px; padding: 20px 8px; gap: 24px; }
+      .brand { justify-content: center; padding: 0; }
+      .brand-copy, .nav-label, .nav-text, .server-card { display: none; }
+      .nav button { justify-content: center; padding: 12px 0; }
+      .nav-icon { width: auto; font-size: 17px; }
+      .topbar { height: 64px; padding: 0 18px; }
+      .content { padding: 25px 16px 50px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+      .page-head { flex-direction: column; }
+      .page-head .button-row { width: 100%; }
+    }
+    @media (max-width: 420px) {
+      .stats { grid-template-columns: 1fr 1fr; gap: 9px; }
+      .stat { padding: 14px; }
+      .stat-value { font-size: 24px; }
+      .user-name { display: none; }
+      .card { padding: 16px; }
+      .picker-page { padding: 10px; }
+      .server-grid { grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loading" class="loading">Loading BOT MWEN dashboard…</div>
+  <section id="login" class="login-wrap hidden">
+    <div class="login-card">
+      <div class="brand">
+        <div class="brand-mark">✦</div>
+        <div class="brand-copy"><div class="brand-name">BOT MWEN</div><div class="brand-sub">TICKET MANAGEMENT</div></div>
+      </div>
+      <div class="eyebrow">Your support, organized</div>
+      <h1>Welcome to your dashboard</h1>
+      <p class="subtitle">Sign in with Discord to manage ticket panels, staff access, and conversations for your server.</p>
+      <div id="loginError" class="notice error hidden"></div>
+      <div id="loginSetup" class="setup hidden"></div>
+      <a id="loginButton" class="button hidden" href="/auth/login" style="display:block;text-align:center;text-decoration:none">Continue with Discord</a>
+      <p class="hint" style="margin:17px 0 0;text-align:center">Only server administrators with Manage Server permission may continue.</p>
+    </div>
+  </section>
+  <section id="serverPicker" class="server-picker hidden">
+    <div class="picker-page">
+      <div class="picker-top">
+        <div class="brand">
+          <div class="brand-mark">✦</div>
+          <div class="brand-copy"><div class="brand-name">BOT MWEN</div><div class="brand-sub">TICKET MANAGEMENT</div></div>
+        </div>
+        <div class="user"><img id="pickerAvatar" class="avatar hidden" alt=""><span id="pickerUserName" class="user-name"></span><button id="pickerLogout" class="button secondary small">Sign out</button></div>
+      </div>
+      <div class="page-head">
+        <div><div class="eyebrow">YOUR DISCORD WORKSPACES</div><h1>Select a server</h1>
+          <p class="subtitle">Manage ticket support for servers where you have administrator access.</p></div>
+        <button id="syncServers" class="button secondary">↻ Sync servers</button>
+      </div>
+      <div id="serverError" class="notice error hidden"></div>
+      <div id="serverList"></div>
+    </div>
+  </section>
+  <div id="dashboard" class="shell hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">✦</div>
+        <div class="brand-copy"><div class="brand-name">BOT MWEN</div><div class="brand-sub">TICKET MANAGEMENT</div></div>
+      </div>
+      <div>
+        <div class="nav-label">WORKSPACE</div>
+        <nav class="nav" aria-label="Dashboard">
+          <button class="active" data-view="overview"><span class="nav-icon">◫</span><span class="nav-text">Overview</span></button>
+          <button data-view="panels"><span class="nav-icon">▤</span><span class="nav-text">Ticket panels</span></button>
+          <button data-view="tickets"><span class="nav-icon">▣</span><span class="nav-text">Tickets</span></button>
+          <button data-view="settings"><span class="nav-icon">⚙</span><span class="nav-text">Settings</span></button>
+        </nav>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="server-card"><div class="server-label">CONNECTED SERVER</div><div id="serverName" class="server-name">Configured server</div></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="button-row"><button id="serverBack" class="button secondary small">← Servers</button><div class="crumb">BOT MWEN <span style="color:#555d70">/</span> <span id="crumb">Overview</span></div></div>
+        <div class="user"><img id="avatar" class="avatar hidden" alt=""><span id="userName" class="user-name"></span><button id="logout" class="button secondary small">Sign out</button></div>
+      </header>
+      <section id="dashboardError" class="notice error hidden" role="alert" style="margin:20px 36px 0"></section>
+      <div id="app" class="content"></div>
+    </main>
+  </div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script>
+    const state = { config: null, channels: [], roles: [], view: 'overview', guildId: '', servers: [], botReady: false };
+    const app = document.querySelector('#app');
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+    }
+
+    function normalizeConfig(config) {
+      if (!config || typeof config !== 'object' || !config.panel || !Array.isArray(config.panel.buttons) ||
+          !config.settings || typeof config.settings !== 'object') {
+        throw new Error('The server returned an incomplete dashboard configuration. Refresh the page or restart BOT MWEN.');
+      }
+      const legacyStaffRoleIds = Array.isArray(config.settings.staffRoleIds) ? config.settings.staffRoleIds : [];
+      return {
+        ...config,
+        panel: {
+          ...config.panel,
+          buttons: config.panel.buttons.map((button, index) => {
+            if (!button || typeof button !== 'object') {
+              throw new Error(`Saved ticket panel button ${index + 1} is invalid.`);
+            }
+            return {
+              ...button,
+              allowedStaffRoleIds: Array.isArray(button.allowedStaffRoleIds)
+                ? button.allowedStaffRoleIds
+                : [...legacyStaffRoleIds],
+              questions: Array.isArray(button.questions) ? button.questions : []
+            };
+          })
+        },
+        settings: {
+          ...config.settings,
+          logsChannelId: typeof config.settings.logsChannelId === 'string' ? config.settings.logsChannelId : '',
+          preventDuplicates: config.settings.preventDuplicates !== false,
+          feedbackTimeoutHours: Number.isInteger(config.settings.feedbackTimeoutHours) &&
+            config.settings.feedbackTimeoutHours >= 1 && config.settings.feedbackTimeoutHours <= 168
+            ? config.settings.feedbackTimeoutHours
+            : 24
+        },
+        tickets: Array.isArray(config.tickets) ? config.tickets : [],
+        ticketStats: config.ticketStats && typeof config.ticketStats === 'object'
+          ? config.ticketStats
+          : {
+            total: Array.isArray(config.tickets) ? config.tickets.length : 0,
+            open: (config.tickets || []).filter((ticket) => ticket.status === 'open').length,
+          awaitingFeedback: (config.tickets || []).filter((ticket) => ticket.status === 'awaiting_feedback').length,
+          closed: (config.tickets || []).filter((ticket) => ticket.status === 'closed').length,
+            deleted: (config.tickets || []).filter((ticket) => ticket.status === 'deleted').length
+          },
+        logs: Array.isArray(config.logs) ? config.logs : []
+      };
+    }
+
+    function showDashboardError(message) {
+      const errorBox = document.querySelector('#dashboardError');
+      errorBox.textContent = message;
+      errorBox.classList.remove('hidden');
+    }
+
+    async function request(url, options = {}) {
+      const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
+      const response = await fetch(url, { credentials: 'same-origin', ...options, headers });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+      return data;
+    }
+
+    function toast(message) {
+      const node = document.querySelector('#toast');
+      node.textContent = message;
+      node.classList.remove('hidden');
+      clearTimeout(toast.timeout);
+      toast.timeout = setTimeout(() => node.classList.add('hidden'), 3600);
+    }
+
+    function setView(view) {
+      state.view = view;
+      document.querySelectorAll('.nav button').forEach((button) => button.classList.toggle('active', button.dataset.view === view));
+      document.querySelector('#crumb').textContent = ({ overview: 'Overview', panels: 'Ticket panels', tickets: 'Tickets', settings: 'Settings' })[view];
+      render();
+    }
+
+    function channelOptions(selected, type) {
+      const filtered = state.channels.filter((channel) => type === 'any' || channel.type === type);
+      return `<option value="">${type === 'category' ? 'No category' : 'Select a channel'}</option>` +
+        filtered.map((channel) => `<option value="${channel.id}" ${channel.id === selected ? 'selected' : ''}># ${escapeHtml(channel.name)}</option>`).join('');
+    }
+
+    function questionMarkup(question, index, buttonIndex) {
+      return `<div class="question-row" data-question-index="${index}">
+        <div class="question-row-head"><span>QUESTION ${index + 1}</span>
+          <button type="button" class="button danger small" data-action="remove-question" data-button="${buttonIndex}" data-question="${index}">Remove</button></div>
+        <div class="form-grid">
+          <div class="field"><label>Question label</label><input data-question-field="label" maxlength="45" required value="${escapeHtml(question.label)}" placeholder="What do you need help with?"></div>
+          <div class="field"><label>Placeholder</label><input data-question-field="placeholder" maxlength="100" value="${escapeHtml(question.placeholder)}" placeholder="Tell us a little more…"></div>
+          <div class="field"><label>Answer format</label><select data-question-field="paragraph">
+            <option value="true" ${question.paragraph ? 'selected' : ''}>Long answer</option>
+            <option value="false" ${!question.paragraph ? 'selected' : ''}>Short answer</option>
+          </select></div>
+          <div class="field"><span class="field-label">Response</span><label class="check"><input type="checkbox" data-question-field="required" ${question.required ? 'checked' : ''}> Required</label></div>
+        </div>
+      </div>`;
+    }
+
+    function rolePickerMarkup(button, buttonIndex) {
+      const selectedIds = new Set(button.allowedStaffRoleIds);
+      const selectedRoles = button.allowedStaffRoleIds.map((roleId) =>
+        state.roles.find((role) => role.id === roleId) || { id: roleId, name: `Unknown role (${roleId})` }
+      );
+      const pickerId = `staff-role-picker-${buttonIndex}`;
+      return `<div class="role-picker" data-role-picker data-button-index="${buttonIndex}">
+        <button type="button" class="role-picker-trigger" data-action="toggle-role-picker" aria-expanded="false" aria-controls="${pickerId}">
+          <span data-role-picker-label>${selectedRoles.length ? `${selectedRoles.length} role${selectedRoles.length === 1 ? '' : 's'} selected` : 'Choose staff roles'}</span><span aria-hidden="true">▾</span>
+        </button>
+        <div class="role-picker-menu hidden" id="${pickerId}">
+          <input type="search" data-role-search aria-label="Search Discord roles" placeholder="Search roles…">
+          <div class="role-options" role="group" aria-label="Available staff roles">
+            ${state.roles.map((role) => `<label class="role-option" data-role-option data-role-name="${escapeHtml(role.name.toLowerCase())}">
+              <input class="role-option-checkbox" type="checkbox" value="${escapeHtml(role.id)}" ${selectedIds.has(role.id) ? 'checked' : ''} ${selectedIds.size >= 20 && !selectedIds.has(role.id) ? 'disabled' : ''}>
+              <span>${escapeHtml(role.name)}</span>
+            </label>`).join('')}
+          </div>
+          <div class="role-picker-count" data-role-picker-count>${selectedRoles.length} / 20 roles selected</div>
+        </div>
+        <div class="selected-role-list" data-selected-roles aria-live="polite">
+          ${selectedRoles.map((role) => `<span class="selected-role">${escapeHtml(role.name)}<button type="button" data-action="remove-staff-role" data-role-id="${escapeHtml(role.id)}" aria-label="Remove ${escapeHtml(role.name)}">×</button></span>`).join('')}
+        </div>
+      </div>`;
+    }
+
+    function updateRolePicker(picker) {
+      const buttonIndex = Number(picker.dataset.buttonIndex);
+      const button = state.config.panel.buttons[buttonIndex];
+      if (!button) return;
+      button.allowedStaffRoleIds = [...picker.querySelectorAll('.role-option-checkbox:checked')].map((checkbox) => checkbox.value);
+      const selectedRoles = button.allowedStaffRoleIds.map((roleId) =>
+        state.roles.find((role) => role.id === roleId) || { id: roleId, name: `Unknown role (${roleId})` }
+      );
+      picker.querySelector('[data-role-picker-label]').textContent = selectedRoles.length
+        ? `${selectedRoles.length} role${selectedRoles.length === 1 ? '' : 's'} selected`
+        : 'Choose staff roles';
+      picker.querySelector('[data-role-picker-count]').textContent = `${selectedRoles.length} / 20 roles selected`;
+      picker.querySelector('[data-selected-roles]').innerHTML = selectedRoles.map((role) =>
+        `<span class="selected-role">${escapeHtml(role.name)}<button type="button" data-action="remove-staff-role" data-role-id="${escapeHtml(role.id)}" aria-label="Remove ${escapeHtml(role.name)}">×</button></span>`
+      ).join('');
+      for (const checkbox of picker.querySelectorAll('.role-option-checkbox')) {
+        checkbox.disabled = selectedRoles.length >= 20 && !checkbox.checked;
+      }
+    }
+
+    function buttonMarkup(button, index) {
+      return `<section class="button-card" data-button-index="${index}">
+        <div class="button-card-head"><div class="button-card-title">PANEL BUTTON ${index + 1}</div>
+          <button type="button" class="button danger small" data-action="remove-button" data-button="${index}">Remove button</button></div>
+        <div class="form-grid">
+          <div class="field"><label>Button name</label><input data-button-field="name" maxlength="80" required value="${escapeHtml(button.name)}" placeholder="Request Job"></div>
+          <div class="field"><label>Button color</label><select data-button-field="style">
+            <option value="success" ${button.style === 'success' ? 'selected' : ''}>Green</option>
+            <option value="secondary" ${button.style === 'secondary' ? 'selected' : ''}>Gray</option>
+            <option value="primary" ${button.style === 'primary' ? 'selected' : ''}>Blue</option>
+            <option value="danger" ${button.style === 'danger' ? 'selected' : ''}>Red</option>
+          </select></div>
+          <div class="field"><label>Emoji (optional)</label><input data-button-field="emoji" maxlength="100" value="${escapeHtml(button.emoji)}" placeholder="🎫"></div>
+          <div class="field"><label>Ticket category</label><select data-button-field="categoryId">${channelOptions(button.categoryId, 'category')}</select></div>
+          <div class="field full"><label>Allowed Staff Roles</label>
+            ${rolePickerMarkup(button, index)}
+            <span class="hint">Select up to 20 roles. Only selected roles and Discord Administrators can access tickets in this category. Leave empty for Administrator-only access.</span>
+          </div>
+          <div class="field full"><div class="card-head" style="margin:5px 0 0">
+            <div><div class="field-label">Form questions <span class="hint">(Discord allows up to 5)</span></div></div>
+            <button type="button" class="button secondary small" data-action="add-question" data-button="${index}" ${button.questions.length >= 5 ? 'disabled' : ''}>+ Add question</button>
+          </div><div class="question-list">${button.questions.map((question, questionIndex) => questionMarkup(question, questionIndex, index)).join('')}</div></div>
+        </div>
+      </section>`;
+    }
+
+    function statusTag(status) {
+      if (status === 'open') return '<span class="tag green">● Open</span>';
+      if (status === 'awaiting_feedback') return '<span class="tag">● Awaiting feedback</span>';
+      if (status === 'closed') return '<span class="tag">● Closed</span>';
+      return '<span class="tag red">● Deleted</span>';
+    }
+
+    function ticketNumberLabel(ticket) {
+      const channelNumber = String(ticket.channelName || '').match(/^ticket-(\d+)$/)?.[1];
+      const number = Number(ticket.ticketNumber || channelNumber);
+      return Number.isSafeInteger(number) && number > 0 ? `#${String(number).padStart(4, '0')}` : 'Unnumbered';
+    }
+
+    function ticketRows(tickets) {
+      if (!tickets.length) return '<tr><td colspan="6" class="empty">No tickets yet. Publish your first panel to get started.</td></tr>';
+      return [...tickets].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((ticket) => `<tr>
+        <td><strong>${escapeHtml(ticketNumberLabel(ticket))} · ${escapeHtml(ticket.channelName)}</strong><div class="hint">${escapeHtml(ticket.buttonName)}</div></td>
+        <td>${escapeHtml(ticket.openerTag)}</td>
+        <td>${statusTag(ticket.status)}</td>
+        <td>${new Date(ticket.createdAt).toLocaleDateString()}</td>
+        <td>${ticket.claimedBy ? '<span class="hint">Claimed</span>' : '<span class="hint">—</span>'}</td>
+        <td><div class="button-row">
+          <button class="button secondary small" data-action="transcript" data-ticket="${ticket.channelId}">Transcript</button>
+          ${ticket.status === 'open' ? `<button class="button secondary small" data-action="ticket-claim" data-ticket="${ticket.channelId}">${ticket.claimedBy ? 'Reassign' : 'Claim'}</button>` : ''}
+          ${ticket.status === 'open' ? `<button class="button secondary small" data-action="ticket-close" data-ticket="${ticket.channelId}">Close</button>` : ''}
+          ${['closed', 'awaiting_feedback'].includes(ticket.status) ? `<button class="button secondary small" data-action="ticket-reopen" data-ticket="${ticket.channelId}">Reopen</button>` : ''}
+          ${ticket.status !== 'deleted' ? `<button class="button danger small" data-action="ticket-delete" data-ticket="${ticket.channelId}">Delete</button>` : ''}
+        </div></td>
+      </tr>`).join('');
+    }
+
+    function renderOverview() {
+      const tickets = state.config.tickets;
+      const { open, closed, total } = state.config.ticketStats;
+      const latest = [...tickets].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+      return `<div class="page-head"><div><div class="eyebrow">SERVER OVERVIEW</div><h1>Good to see you</h1>
+        <p class="subtitle">Your support desk is ready. Here's what's happening across your tickets.</p></div>
+        <button class="button" data-view-action="panels">+ Configure ticket panel</button></div>
+        <div class="grid stats">
+          <div class="stat"><div class="stat-top"><span>All tickets</span><span class="stat-icon">▣</span></div><div class="stat-value">${total}</div><div class="stat-foot">Total conversations</div></div>
+          <div class="stat"><div class="stat-top"><span>Open</span><span class="stat-icon">◷</span></div><div class="stat-value">${open}</div><div class="stat-foot">Awaiting a response</div></div>
+          <div class="stat"><div class="stat-top"><span>Closed</span><span class="stat-icon">✓</span></div><div class="stat-value">${closed}</div><div class="stat-foot">Resolved conversations</div></div>
+          <div class="stat"><div class="stat-top"><span>Panel buttons</span><span class="stat-icon">▤</span></div><div class="stat-value">${state.config.panel.buttons.length}</div><div class="stat-foot">${state.config.panel.messageId ? 'Panel published' : 'Ready to publish'}</div></div>
+        </div>
+        <div class="grid two-col">
+          <section class="card"><div class="card-head"><div><h2>Recent tickets</h2><p class="subtitle">The latest conversations in your server.</p></div><button class="button secondary small" data-view-action="tickets">View all</button></div>
+            <div class="table-wrap"><table><thead><tr><th>Ticket</th><th>Opened by</th><th>Status</th><th>Created</th></tr></thead><tbody>${latest.length ? latest.map((ticket) => `<tr><td><strong>${escapeHtml(ticketNumberLabel(ticket))} · ${escapeHtml(ticket.channelName)}</strong></td><td>${escapeHtml(ticket.openerTag)}</td><td>${statusTag(ticket.status)}</td><td>${new Date(ticket.createdAt).toLocaleDateString()}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">Your first ticket will show up here.</td></tr>'}</tbody></table></div>
+          </section>
+          <section class="card"><div class="card-head"><div><h2>Quick setup</h2><p class="subtitle">Keep your support desk in good shape.</p></div></div>
+            <div class="quick-link"><div><strong>Design your panel</strong><span>Buttons, forms and channel</span></div><button class="button secondary small" data-view-action="panels">Open</button></div>
+            <div class="quick-link"><div><strong>Allowed staff roles</strong><span>${state.config.panel.buttons.filter((button) => button.allowedStaffRoleIds.length).length} ticket category(s) with selected staff</span></div><button class="button secondary small" data-view-action="panels">Configure</button></div>
+            <div class="quick-link"><div><strong>Awaiting feedback</strong><span>Tickets waiting for their creator's response</span></div><span class="tag">${state.config.ticketStats.awaitingFeedback || 0}</span></div>
+            <div class="quick-link"><div><strong>Ticket preferences</strong><span>Prevent duplicate open tickets</span></div><span class="tag">${state.config.settings.preventDuplicates ? 'Enabled' : 'Disabled'}</span></div>
+            <div style="border-top:1px solid var(--border);padding-top:13px;margin-top:5px">
+              <h3 style="margin-bottom:9px">Recent activity</h3>
+              ${state.config.logs.length ? state.config.logs.slice(0, 5).map((entry) => `<div class="quick-link"><div><strong>${escapeHtml(entry.message)}</strong><span>${new Date(entry.at).toLocaleString()}</span></div></div>`).join('') : '<div class="hint">Ticket activity will be recorded here.</div>'}
+            </div>
+          </section>
+        </div>`;
+    }
+
+    function renderPanels() {
+      const panel = state.config.panel;
+      return `<div class="page-head"><div><div class="eyebrow">CUSTOMIZE YOUR SUPPORT</div><h1>Ticket panels</h1>
+        <p class="subtitle">Build a panel that helps members find the right support. Publish it to update the message in Discord.</p></div>
+        <div class="button-row"><button class="button secondary" data-action="add-button" ${panel.buttons.length >= 25 ? 'disabled' : ''}>+ Add button</button><button class="button" data-action="publish">Publish panel</button></div></div>
+        <form id="panelForm">
+          <section class="card"><div class="card-head"><div><h2>Panel appearance</h2><p class="subtitle">This is the message members see when requesting help.</p></div></div>
+            <div class="form-grid">
+              <div class="field"><label for="panelTitle">Panel title</label><input id="panelTitle" name="title" maxlength="100" required value="${escapeHtml(panel.title)}"></div>
+              <div class="field"><label for="panelChannel">Publish channel</label><select id="panelChannel" name="channelId" required>${channelOptions(panel.channelId, 'text')}</select></div>
+              <div class="field full"><label for="panelDescription">Description</label><textarea id="panelDescription" name="description" maxlength="1000" placeholder="Tell members how your support desk works.">${escapeHtml(panel.description)}</textarea></div>
+            </div>
+          </section>
+          <section class="card" style="margin-top:17px"><div class="card-head"><div><h2>Ticket options</h2><p class="subtitle">Add up to 25 buttons, arranged in Discord’s five-button rows.</p></div><span class="tag">${panel.buttons.length} / 25 buttons</span></div>
+            <div id="buttonCards">${panel.buttons.map(buttonMarkup).join('')}</div>
+          </section>
+          <div class="button-row" style="justify-content:flex-end;margin-top:17px"><button class="button secondary" type="submit">Save changes</button><button class="button" type="button" data-action="publish">Save &amp; publish</button></div>
+        </form>`;
+    }
+
+    function renderTickets() {
+      const tickets = state.config.tickets;
+      return `<div class="page-head"><div><div class="eyebrow">CONVERSATION MANAGEMENT</div><h1>Tickets</h1>
+        <p class="subtitle">Review conversations, download transcripts, and manage ticket status.</p></div></div>
+        <section class="card"><div class="card-head"><div><h2>All tickets</h2><p class="subtitle">${tickets.length} recorded conversation${tickets.length === 1 ? '' : 's'}</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Ticket</th><th>Opened by</th><th>Status</th><th>Created</th><th>Claim</th><th>Actions</th></tr></thead><tbody>${ticketRows(tickets)}</tbody></table></div>
+        </section>`;
+    }
+
+    function renderSettings() {
+      const settings = state.config.settings;
+      return `<div class="page-head"><div><div class="eyebrow">ACCESS &amp; PREFERENCES</div><h1>Ticket settings</h1>
+        <p class="subtitle">Choose who can see tickets and where ticket activity should be recorded.</p></div></div>
+        <form id="settingsForm"><section class="card"><div class="card-head"><div><h2>Ticket preferences</h2><p class="subtitle">Set where ticket activity is recorded and whether members can open multiple tickets.</p></div></div>
+          <div class="form-grid">
+            <div class="field"><label for="logsChannel">Ticket log channel</label><select id="logsChannel" name="logsChannelId">${channelOptions(settings.logsChannelId, 'text')}</select><span class="hint">Ticket opens, claims, closes, reopens, feedback and deletes are recorded here.</span></div>
+            <div class="field"><label for="feedbackTimeoutHours">Feedback timeout</label><select id="feedbackTimeoutHours" name="feedbackTimeoutHours">
+              ${[1, 6, 12, 24, 48, 72, 168].map((hours) => `<option value="${hours}" ${Number(settings.feedbackTimeoutHours) === hours ? 'selected' : ''}>${hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'}` : hours === 24 ? '24 hours (1 day)' : `${hours / 24} days`}</option>`).join('')}
+            </select><span class="hint">If the ticket creator does not respond, the ticket is finalized and its transcript saved after this period. Default: 24 hours.</span></div>
+            <div class="field"><span class="field-label">Duplicate tickets</span><label class="check"><input type="checkbox" id="preventDuplicates" ${settings.preventDuplicates ? 'checked' : ''}> Prevent members from opening another ticket while one is open or awaiting feedback</label></div>
+          </div>
+        </section>
+        <div class="button-row" style="justify-content:flex-end;margin-top:17px"><button class="button" type="submit">Save settings</button></div></form>
+        <section class="card" style="margin-top:18px"><div class="card-head"><div><h2>Privacy &amp; access</h2><p class="subtitle">Each ticket is private to its opener, the staff roles selected for its ticket category, and the bot. Discord Administrators retain access. Configure staff separately on every ticket panel button.</p></div></div>
+          <div class="hint">Dashboard configuration is restricted to Discord accounts with Manage Server permission. Ticket answers and settings are stored locally in the dashboard data folder.</div>
+        </section>`;
+    }
+
+    function render() {
+      const renderers = { overview: renderOverview, panels: renderPanels, tickets: renderTickets, settings: renderSettings };
+      try {
+        const renderer = renderers[state.view];
+        if (!renderer) throw new Error(`Unknown dashboard page: ${state.view}.`);
+        app.innerHTML = renderer();
+        document.querySelector('#dashboardError').classList.add('hidden');
+      } catch (error) {
+        console.error(`Could not render the ${state.view} dashboard page: ${error.message}`);
+        showDashboardError(`Could not display ${state.view}: ${error.message}`);
+      }
+    }
+
+    function reindexButtons() {
+      state.config.panel.buttons = [...document.querySelectorAll('.button-card')].map((card, index) => {
+        const old = state.config.panel.buttons[Number(card.dataset.buttonIndex)];
+        const read = (name) => card.querySelector(`[data-button-field="${name}"]`).value;
+        const questions = [...card.querySelectorAll('.question-row')].map((row) => ({
+          label: row.querySelector('[data-question-field="label"]').value,
+          placeholder: row.querySelector('[data-question-field="placeholder"]').value,
+          paragraph: row.querySelector('[data-question-field="paragraph"]').value === 'true',
+          required: row.querySelector('[data-question-field="required"]').checked
+        }));
+        const allowedStaffRoleIds = [...card.querySelectorAll('.role-option-checkbox:checked')]
+          .map((option) => option.value);
+        return {
+          ...old,
+          name: read('name'),
+          style: read('style'),
+          emoji: read('emoji'),
+          categoryId: read('categoryId'),
+          allowedStaffRoleIds,
+          questions,
+          id: old.id || `option-${index + 1}`
+        };
+      });
+    }
+
+    function closeRolePickers(except = null) {
+      document.querySelectorAll('[data-role-picker]').forEach((picker) => {
+        if (picker === except) return;
+        picker.querySelector('[data-action="toggle-role-picker"]').setAttribute('aria-expanded', 'false');
+        picker.querySelector('.role-picker-menu').classList.add('hidden');
+      });
+    }
+
+    async function savePanel(publish = false) {
+      reindexButtons();
+      const form = document.querySelector('#panelForm');
+      if (!form.reportValidity()) return;
+      const formData = new FormData(form);
+      state.config.panel.title = formData.get('title').trim();
+      state.config.panel.description = formData.get('description').trim();
+      state.config.panel.channelId = formData.get('channelId');
+      await request(`/api/servers/${state.guildId}/config`, {
+        method: 'PUT',
+        body: JSON.stringify({ panel: state.config.panel, settings: state.config.settings })
+      });
+      if (publish) await request(`/api/servers/${state.guildId}/publish`, { method: 'POST', body: '{}' });
+      state.config = await request(`/api/servers/${state.guildId}/config`);
+      render();
+      toast(publish ? 'Panel saved and published in Discord.' : 'Panel changes saved.');
+    }
+
+    async function saveSettings(event) {
+      event.preventDefault();
+      state.config.settings.logsChannelId = document.querySelector('#logsChannel').value;
+      state.config.settings.preventDuplicates = document.querySelector('#preventDuplicates').checked;
+      state.config.settings.feedbackTimeoutHours = Number(document.querySelector('#feedbackTimeoutHours').value);
+      await request(`/api/servers/${state.guildId}/config`, {
+        method: 'PUT',
+        body: JSON.stringify({ panel: state.config.panel, settings: state.config.settings })
+      });
+      state.config = await request(`/api/servers/${state.guildId}/config`);
+      toast('Ticket settings saved.');
+    }
+
+    async function ticketAction(ticketId, action) {
+      const ticket = state.config.tickets.find((item) => item.channelId === ticketId);
+      const feedbackOverride = action === 'delete' && ticket?.status === 'awaiting_feedback';
+      const prompts = {
+        claim: 'Claim this ticket? This will replace any existing claim.',
+        close: `Start the in-channel feedback process? The ticket creator will keep access until they respond or the ${state.config.settings.feedbackTimeoutHours}-hour timeout expires.`,
+        reopen: 'Reopen this ticket and restore the ticket opener’s access? Any pending feedback request will be cancelled.',
+        delete: feedbackOverride
+          ? 'FEEDBACK OVERRIDE: Permanently delete this ticket while feedback is pending? This cancels feedback, removes the creator’s access, and cannot be undone.'
+          : 'Permanently delete this ticket channel? This cannot be undone.'
+      };
+      if (!window.confirm(prompts[action])) return;
+      await request(`/api/servers/${state.guildId}/tickets/${ticketId}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify(action === 'delete'
+          ? { confirm: true, ...(feedbackOverride ? { overrideFeedback: true } : {}) }
+          : {})
+      });
+      state.config = await request(`/api/servers/${state.guildId}/config`);
+      render();
+      toast({
+        claim: 'Ticket claimed.',
+        close: 'Ticket is awaiting feedback.',
+        reopen: 'Ticket reopened.',
+        delete: 'Ticket channel deleted.'
+      }[action]);
+    }
+
+    async function downloadTranscript(ticketId) {
+      const response = await fetch(`/api/servers/${state.guildId}/tickets/${ticketId}/transcript`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || 'Could not download this transcript.');
+      }
+      const blob = await response.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] || 'ticket-transcript.txt';
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    function showServerPicker() {
+      state.guildId = '';
+      state.config = null;
+      document.querySelector('#dashboard').classList.add('hidden');
+      document.querySelector('#serverPicker').classList.remove('hidden');
+      document.querySelector('#serverBack').blur();
+      if (location.pathname !== '/') history.pushState({}, '', '/');
+    }
+
+    function renderServerList() {
+      const installed = state.servers.filter((server) => server.botInstalled);
+      const notInstalled = state.servers.filter((server) => !server.botInstalled);
+      const card = (server) => {
+        const icon = server.icon
+          ? `<img class="server-icon" src="${escapeHtml(server.icon)}" alt="">`
+          : `<div class="server-icon">${escapeHtml(server.name.slice(0, 1).toUpperCase())}</div>`;
+        const action = server.botInstalled
+          ? state.botReady
+            ? `<a class="button manage small" href="/servers/${escapeHtml(server.id)}" data-manage-server="${escapeHtml(server.id)}">Manage</a>`
+            : '<span class="button manage small" aria-disabled="true">Connecting…</span>'
+          : state.botReady
+            ? `<a class="button secondary small" href="${escapeHtml(server.inviteUrl)}" target="_blank" rel="noopener noreferrer">Invite BOT MWEN</a>`
+            : '<button class="button secondary small" disabled>Unavailable</button>';
+        const installStatus = server.botInstalled ? 'BOT MWEN is installed' : state.botReady ? 'BOT MWEN is not installed' : 'BOT MWEN status is unavailable';
+        return `<article class="server-item">${icon}<div class="server-details"><strong>${escapeHtml(server.name)}</strong><span>${installStatus}</span></div>${action}</article>`;
+      };
+      document.querySelector('#serverList').innerHTML = `
+        ${!state.servers.length ? '<div class="picker-empty">No servers with Manage Server or Administrator access were found for this Discord account.</div>' : ''}
+        ${installed.length ? `<h2 class="section-heading">Your servers <small>${installed.length} with BOT MWEN installed</small></h2><div class="server-grid">${installed.map(card).join('')}</div>` : ''}
+        ${notInstalled.length ? `<h2 class="section-heading">More servers <small>${notInstalled.length} ready to connect</small></h2><div class="server-grid">${notInstalled.map(card).join('')}</div>` : ''}`;
+    }
+
+    async function syncServers() {
+      const syncButton = document.querySelector('#syncServers');
+      const errorBox = document.querySelector('#serverError');
+      syncButton.disabled = true;
+      syncButton.textContent = '↻ Syncing…';
+      errorBox.classList.add('hidden');
+      try {
+        const response = await request('/api/servers');
+        state.servers = response.servers;
+        state.botReady = response.botReady;
+        renderServerList();
+        if (!response.botReady) {
+          errorBox.textContent = 'BOT MWEN is currently connecting to Discord. Refresh again when it is online to manage installed servers.';
+          errorBox.classList.remove('hidden');
+        }
+      } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove('hidden');
+      } finally {
+        syncButton.disabled = false;
+        syncButton.textContent = '↻ Sync servers';
+      }
+    }
+
+    async function openServer(guildId, updateHistory = true) {
+      const picker = document.querySelector('#serverPicker');
+      const errorBox = document.querySelector('#serverError');
+      errorBox.classList.add('hidden');
+      try {
+        await request(`/api/servers/${guildId}/select`, { method: 'POST', body: '{}' });
+        state.guildId = guildId;
+        const [config, discordData] = await Promise.all([
+          request(`/api/servers/${guildId}/config`),
+          request(`/api/servers/${guildId}/discord-data`)
+        ]);
+        state.config = normalizeConfig(config);
+        state.channels = discordData.channels;
+        state.roles = discordData.roles;
+        document.querySelector('#serverName').textContent = discordData.guildName;
+        setView('overview');
+        document.querySelector('#dashboard').classList.remove('hidden');
+        picker.classList.add('hidden');
+        if (updateHistory) history.pushState({}, '', `/servers/${guildId}`);
+      } catch (error) {
+        if (state.guildId === guildId && state.config) {
+          picker.classList.add('hidden');
+          document.querySelector('#dashboard').classList.remove('hidden');
+          showDashboardError(error.message);
+        } else {
+          errorBox.textContent = error.message;
+          errorBox.classList.remove('hidden');
+        }
+        if (error.message.includes('not installed')) await syncServers();
+      }
+    }
+
+    document.querySelectorAll('.nav button').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
+    async function logout() {
+      try { await request('/auth/logout', { method: 'POST', body: '{}' }); } finally { location.reload(); }
+    }
+    document.querySelector('#logout').addEventListener('click', logout);
+    document.querySelector('#pickerLogout').addEventListener('click', logout);
+    document.querySelector('#serverBack').addEventListener('click', showServerPicker);
+    document.querySelector('#syncServers').addEventListener('click', syncServers);
+    document.querySelector('#serverList').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-manage-server]');
+      if (!button) return;
+      event.preventDefault();
+      openServer(button.dataset.manageServer);
+    });
+    window.addEventListener('popstate', () => {
+      const serverMatch = location.pathname.match(/^\/servers\/(\d{17,20})$/);
+      if (serverMatch) openServer(serverMatch[1], false);
+      else showServerPicker();
+    });
+    app.addEventListener('submit', (event) => {
+      if (event.target.id === 'panelForm') {
+        event.preventDefault();
+        savePanel(false).catch((error) => toast(error.message));
+      }
+      if (event.target.id === 'settingsForm') saveSettings(event).catch((error) => toast(error.message));
+    });
+    app.addEventListener('click', async (event) => {
+      const rolePickerToggle = event.target.closest('[data-action="toggle-role-picker"]');
+      if (rolePickerToggle) {
+        const picker = rolePickerToggle.closest('[data-role-picker]');
+        const menu = picker.querySelector('.role-picker-menu');
+        const opening = menu.classList.contains('hidden');
+        closeRolePickers(picker);
+        menu.classList.toggle('hidden', !opening);
+        rolePickerToggle.setAttribute('aria-expanded', String(opening));
+        if (opening) picker.querySelector('[data-role-search]').focus();
+        return;
+      }
+      const removeRole = event.target.closest('[data-action="remove-staff-role"]');
+      if (removeRole) {
+        const picker = removeRole.closest('[data-role-picker]');
+        const role = [...picker.querySelectorAll('.role-option-checkbox')].find((checkbox) => checkbox.value === removeRole.dataset.roleId);
+        if (role) role.checked = false;
+        updateRolePicker(picker);
+        return;
+      }
+      if (!event.target.closest('[data-role-picker]')) closeRolePickers();
+      const viewButton = event.target.closest('[data-view-action]');
+      if (viewButton) return setView(viewButton.dataset.viewAction);
+      const control = event.target.closest('[data-action]');
+      if (!control) return;
+      const action = control.dataset.action;
+      try {
+        if (action === 'add-button') {
+          reindexButtons();
+          if (state.config.panel.buttons.length >= 25) return;
+          state.config.panel.buttons.push({
+            id: `option-${cryptoId()}`, name: 'New ticket', style: 'primary', emoji: '🎫', categoryId: '', allowedStaffRoleIds: [],
+            questions: [{ label: 'How can we help you?', placeholder: '', required: true, paragraph: true }]
+          });
+          render();
+        } else if (action === 'remove-button') {
+          reindexButtons();
+          state.config.panel.buttons.splice(Number(control.dataset.button), 1);
+          render();
+        } else if (action === 'add-question') {
+          reindexButtons();
+          const button = state.config.panel.buttons[Number(control.dataset.button)];
+          if (button.questions.length < 5) button.questions.push({ label: 'New question', placeholder: '', required: false, paragraph: false });
+          render();
+        } else if (action === 'remove-question') {
+          reindexButtons();
+          const button = state.config.panel.buttons[Number(control.dataset.button)];
+          if (button.questions.length > 1) button.questions.splice(Number(control.dataset.question), 1);
+          render();
+        } else if (action === 'publish') {
+          await savePanel(true);
+        } else if (action === 'transcript') {
+          await downloadTranscript(control.dataset.ticket);
+        } else if (action.startsWith('ticket-')) {
+          await ticketAction(control.dataset.ticket, action.slice('ticket-'.length));
+        }
+      } catch (error) {
+        toast(error.message);
+      }
+    });
+
+    app.addEventListener('change', (event) => {
+      if (!event.target.matches('.role-option-checkbox')) return;
+      updateRolePicker(event.target.closest('[data-role-picker]'));
+    });
+
+    app.addEventListener('input', (event) => {
+      if (!event.target.matches('[data-role-search]')) return;
+      const query = event.target.value.trim().toLocaleLowerCase();
+      for (const option of event.target.closest('[data-role-picker]').querySelectorAll('[data-role-option]')) {
+        option.classList.toggle('hidden', !option.dataset.roleName.includes(query));
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const openPicker = document.querySelector('[data-role-picker] .role-picker-menu:not(.hidden)');
+      if (!openPicker) return;
+      closeRolePickers();
+      openPicker.closest('[data-role-picker]').querySelector('[data-action="toggle-role-picker"]').focus();
+    });
+
+    function cryptoId() {
+      return Math.random().toString(36).slice(2, 10);
+    }
+
+    async function init() {
+      const loading = document.querySelector('#loading');
+      const login = document.querySelector('#login');
+      try {
+        const session = await request('/api/session');
+        loading.classList.add('hidden');
+        if (!session.authenticated) {
+          login.classList.remove('hidden');
+          if (session.configured) {
+            document.querySelector('#loginButton').classList.remove('hidden');
+          } else {
+            document.querySelector('#loginSetup').innerHTML = 'Complete <code>DISCORD_CLIENT_ID</code>, <code>DISCORD_CLIENT_SECRET</code>, and <code>DISCORD_REDIRECT_URI</code> in your local <code>.env</code> file to enable secure sign-in.';
+            document.querySelector('#loginSetup').classList.remove('hidden');
+          }
+          const authErrors = {
+            denied: 'Discord sign-in was cancelled.',
+            'invalid-state': 'Sign-in could not be verified. Please try again.',
+            permissions: 'You need Manage Server or Administrator permission in at least one Discord server.',
+            'not-configured': 'Discord OAuth is not configured on this dashboard.'
+          };
+          const reason = new URLSearchParams(location.search).get('authError');
+          if (reason && authErrors[reason]) {
+            const node = document.querySelector('#loginError');
+            node.textContent = authErrors[reason];
+            node.classList.remove('hidden');
+            history.replaceState({}, '', '/');
+          }
+          return;
+        }
+        document.querySelector('#userName').textContent = session.user.username;
+        document.querySelector('#pickerUserName').textContent = session.user.username;
+        if (session.user.avatar) {
+          for (const avatar of [document.querySelector('#avatar'), document.querySelector('#pickerAvatar')]) {
+            avatar.src = session.user.avatar;
+            avatar.classList.remove('hidden');
+          }
+        }
+        document.querySelector('#serverPicker').classList.remove('hidden');
+        await syncServers();
+        const route = location.pathname.match(/^\/servers\/(\d{17,20})$/);
+        if (route) await openServer(route[1], false);
+      } catch (error) {
+        loading.textContent = error.message;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
