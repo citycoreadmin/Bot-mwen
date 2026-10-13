@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
+const RedisStore = require('connect-redis').default;
+const { createClient } = require('redis');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -60,11 +62,22 @@ function writeConfigs() {
   fs.chmodSync(dataFile, 0o600);
 }
 
+function requireExplicitEmptyTicketStore() {
+  return process.env.NODE_ENV === 'production' &&
+    Boolean(process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RAILWAY_PROJECT_ID) &&
+    process.env.ALLOW_EMPTY_TICKET_DATA !== 'true';
+}
+
 function loadConfigs() {
   fs.mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   try {
     const stored = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     if (stored.version === 2 && stored.servers && typeof stored.servers === 'object' && !Array.isArray(stored.servers)) {
+      const serverCount = Object.keys(stored.servers).length;
+      if (serverCount === 0 && requireExplicitEmptyTicketStore()) {
+        throw new Error(`Ticket data at ${dataFile} has no server configurations. Refusing to start with an empty Railway ticket store; verify the persistent volume before continuing.`);
+      }
+      console.info(`[storage] Loaded persistent ticket configuration (servers=${serverCount}, file=${dataFile}).`);
       return stored.servers;
     }
     throw new Error('Server configuration file has an unsupported format.');
@@ -87,7 +100,13 @@ function loadConfigs() {
     console.log(`Migrated existing ticket data for Discord server ${guildId}.`);
     return result;
   } catch (error) {
-    if (error.code === 'ENOENT') return {};
+    if (error.code === 'ENOENT') {
+      if (requireExplicitEmptyTicketStore()) {
+        throw new Error(`Persistent ticket data was not found at ${dataFile}. Refusing to initialize defaults on Railway; verify the volume mount and BOT_MWEN_DATA_DIR. Set ALLOW_EMPTY_TICKET_DATA=true only for a deliberate first-time installation.`);
+      }
+      console.warn(`[storage] No existing ticket configuration found (file=${dataFile}); the bot can create an empty store.`);
+      return {};
+    }
     throw new Error(`Could not migrate dashboard data: ${error.message}`);
   }
 }
@@ -542,7 +561,7 @@ async function refreshAccessToken(req) {
 
 async function fetchUserGuilds(req) {
   const accessToken = await refreshAccessToken(req);
-  return discordJson('https://discord.com/api/users/@me/guilds', {
+  return discordJson('https://discord.com/api/v10/users/@me/guilds', {
     headers: { Authorization: `Bearer ${accessToken}` }
   });
 }
@@ -577,6 +596,14 @@ function sendError(res, status, message) {
   return res.status(status).json({ error: message });
 }
 
+function safeErrorDetails(error) {
+  return {
+    name: typeof error?.name === 'string' ? error.name.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) : 'Error',
+    code: typeof error?.code === 'string' || typeof error?.code === 'number' ? String(error.code).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) : 'none',
+    status: Number.isInteger(error?.status) ? error.status : 'none'
+  };
+}
+
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
@@ -604,7 +631,8 @@ function requireSessionAccess(req, res, next) {
       await refreshAccessToken(request);
       done();
     } catch (error) {
-      console.error(`Could not refresh dashboard authorization: ${error.message}`);
+      const details = safeErrorDetails(error);
+      console.error(`Could not refresh dashboard authorization (name=${details.name}, code=${details.code}, status=${details.status}).`);
       if (error.status === 401 || error.status === 400) {
         request.session.destroy(() => {});
         return sendError(response, 401, 'Your Discord authorization expired. Sign in again.');
@@ -621,7 +649,8 @@ function requireManagedGuild(client) {
     try {
       userGuilds = await fetchCachedUserGuilds(req);
     } catch (error) {
-      console.error(`Could not verify server permissions: ${error.message}`);
+      const details = safeErrorDetails(error);
+      console.error(`Could not verify server permissions (name=${details.name}, code=${details.code}, status=${details.status}).`);
       if (error.status === 401 || error.status === 400) {
         req.session.destroy(() => {});
         return sendError(res, 401, 'Your Discord authorization expired. Sign in again.');
@@ -656,7 +685,8 @@ function requireGuildMember() {
       req.discordMember = await req.discordGuild.members.fetch(req.session.userId);
     } catch (error) {
       if (error.code === 10007) return sendError(res, 403, 'You are no longer a member of this Discord server.');
-      console.error(`Could not verify dashboard member roles: ${error.message}`);
+      const details = safeErrorDetails(error);
+      console.error(`Could not verify dashboard member roles (name=${details.name}, code=${details.code}, status=${details.status}).`);
       return sendError(res, 503, 'Could not verify your Discord server roles. Please try again.');
     }
     next();
@@ -700,6 +730,36 @@ function buildPanelMessage(panel) {
   const rows = [];
   for (let index = 0; index < buttons.length; index += 5) rows.push(new ActionRowBuilder().addComponents(buttons.slice(index, index + 5)));
   return { embeds: [embed], components: rows };
+}
+
+async function syncPublishedTicketPanel(guild, config, botUser) {
+  const { channelId, messageId, publishedChannelId } = config.panel;
+  if (!channelId || !messageId || publishedChannelId !== channelId) return false;
+
+  const channel = await guild.channels.fetch(channelId).catch((error) => {
+    if (error.code === 10003) return null;
+    throw error;
+  });
+  if (!channel || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type)) {
+    console.warn(`[ticket:${guild.id}] Saved panel channel is unavailable or not a supported text channel; leaving the saved panel configuration unchanged.`);
+    return false;
+  }
+  const permissions = channel.permissionsFor(botUser);
+  if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+    console.warn(`[ticket:${guild.id}] Cannot refresh the saved ticket panel because the bot lacks channel permissions.`);
+    return false;
+  }
+  const message = await channel.messages.fetch(messageId).catch((error) => {
+    if (error.code === 10008) return null;
+    throw error;
+  });
+  if (!message) {
+    console.warn(`[ticket:${guild.id}] Saved ticket panel message no longer exists; leaving it unchanged rather than posting a duplicate.`);
+    return false;
+  }
+  await message.edit(buildPanelMessage(config.panel));
+  console.info(`[ticket:${guild.id}] Refreshed the existing ticket panel from saved configuration (buttons=${config.panel.buttons.length}).`);
+  return true;
 }
 
 function addTicketLog(guild, guildConfig, message) {
@@ -1076,7 +1136,16 @@ async function stopTicketFeedback(guild, channel, ticket, config, reason = 'Feed
 function createDashboard(client) {
   app.locals.discordClient = client;
   app.disable('x-powered-by');
-  if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
+  const trustProxy = process.env.TRUST_PROXY?.trim().toLowerCase() === 'true' || Boolean(
+    process.env.RAILWAY_PUBLIC_DOMAIN ||
+    process.env.RAILWAY_PROJECT_ID ||
+    process.env.RAILWAY_SERVICE_ID
+  );
+  if (trustProxy) app.set('trust proxy', 1);
+  else app.set('trust proxy', false);
+  if (process.env.NODE_ENV === 'production' && !trustProxy) {
+    throw new Error('TRUST_PROXY=true is required in production behind Railway HTTPS so secure dashboard cookies and client protocol are recognized.');
+  }
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('X-Frame-Options', 'DENY');
@@ -1086,9 +1155,35 @@ function createDashboard(client) {
     next();
   });
   app.use(express.json({ limit: '32kb', strict: true }));
+  if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET?.trim()) {
+    throw new Error('SESSION_SECRET must be configured in production so dashboard sessions remain valid across restarts.');
+  }
+  const redisUrl = process.env.REDIS_URL?.trim();
+  if (process.env.NODE_ENV === 'production' && !redisUrl) {
+    throw new Error('REDIS_URL must be configured in production; dashboard authentication requires a persistent session store.');
+  }
   const secret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
   if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET is not set; dashboard sessions will be invalidated when the process restarts.');
-  app.use(session({
+  const redisClient = redisUrl ? createClient({ url: redisUrl }) : null;
+  const sessionStoreKind = redisClient ? 'redis' : 'memory';
+  app.locals.sessionStoreKind = sessionStoreKind;
+  console.info(
+    `[config] Runtime configuration (nodeEnv=${process.env.NODE_ENV || 'unset'}, railway=${Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID)}, oauthConfigured=${configuredOAuth()}, clientIdConfigured=${Boolean(process.env.DISCORD_CLIENT_ID)}, clientSecretConfigured=${Boolean(process.env.DISCORD_CLIENT_SECRET)}, redirectUriConfigured=${Boolean(oauthRedirectPath())}, sessionSecretConfigured=${Boolean(process.env.SESSION_SECRET?.trim())}, redisUrlConfigured=${Boolean(redisUrl)}, proxyTrusted=${trustProxy}, dashboardOriginConfigured=${Boolean(process.env.DASHBOARD_ORIGIN)}).`
+  );
+  console.info(`[session] Session store selected: ${sessionStoreKind}.`);
+  if (redisClient) {
+    redisClient.on('error', (error) => {
+      const details = safeErrorDetails(error);
+      console.error(`Dashboard Redis session store error (name=${details.name}, code=${details.code}).`);
+    });
+    app.locals.sessionStoreReady = redisClient.connect().then(() => {
+      console.info('[session] Redis connection established; Redis-backed sessions are active.');
+    });
+    app.locals.redisClient = redisClient;
+  } else {
+    app.locals.sessionStoreReady = Promise.resolve();
+  }
+  const sessionOptions = {
     name: 'botmwen.sid',
     secret,
     resave: false,
@@ -1096,10 +1191,15 @@ function createDashboard(client) {
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: 'auto',
       maxAge: 8 * 60 * 60 * 1000
     }
-  }));
+  };
+  if (redisClient) sessionOptions.store = new RedisStore({ client: redisClient, prefix: 'botmwen:sess:' });
+  if (process.env.NODE_ENV === 'production' && !sessionOptions.store) {
+    throw new Error('Production dashboard sessions must use Redis; refusing to start with Express MemoryStore.');
+  }
+  app.use(session(sessionOptions));
 
   app.get('/', (req, res) => {
     delete req.session.dashboardGuildId;
@@ -1131,7 +1231,11 @@ function createDashboard(client) {
     url.searchParams.set('scope', 'identify guilds');
     url.searchParams.set('state', state);
     req.session.save((error) => {
-      if (error) return sendError(res, 500, 'Could not start Discord sign-in.');
+      if (error) {
+        console.error(`[OAuth] Could not save sign-in state (secureRequest=${req.secure}, proxyTrust=${trustProxy}).`);
+        return sendError(res, 500, 'Could not start Discord sign-in.');
+      }
+      console.info(`[OAuth] Sign-in state saved (secureRequest=${req.secure}, proxyTrust=${trustProxy}, redisStore=${Boolean(redisClient)}).`);
       res.redirect(url.toString());
     });
   });
@@ -1141,39 +1245,57 @@ function createDashboard(client) {
     if (typeof req.query.error === 'string') return res.redirect('/?authError=denied');
     const { code, state } = req.query;
     const expectedState = req.session.oauthState;
-    if (typeof code !== 'string' || typeof state !== 'string' || typeof expectedState !== 'string' ||
-        Buffer.byteLength(state) !== Buffer.byteLength(expectedState) ||
-        !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expectedState))) {
+    let stateFailure = null;
+    if (typeof code !== 'string') stateFailure = 'missing_code';
+    else if (typeof state !== 'string') stateFailure = 'missing_callback_state';
+    else if (typeof expectedState !== 'string') stateFailure = 'missing_session_state';
+    else if (Buffer.byteLength(state) !== Buffer.byteLength(expectedState) ||
+        !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expectedState))) stateFailure = 'state_mismatch';
+    if (stateFailure) {
+      console.warn(`[OAuth] Callback state rejected (${stateFailure}, secureRequest=${req.secure}, proxyTrust=${trustProxy}, redisStore=${Boolean(redisClient)}).`);
       return res.redirect('/?authError=invalid-state');
     }
     const returnTo = isSnowflake(req.session.dashboardGuildId)
       ? `/servers/${req.session.dashboardGuildId}`
       : '/';
-    const tokens = await discordJson('https://discord.com/api/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: process.env.DISCORD_CLIENT_ID,
-        client_secret: process.env.DISCORD_CLIENT_SECRET,
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: process.env.DISCORD_REDIRECT_URI
-      })
-    });
-    const user = await discordJson('https://discord.com/api/users/@me', {
+    let tokens;
+    try {
+      tokens = await discordJson('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: process.env.DISCORD_CLIENT_ID,
+          client_secret: process.env.DISCORD_CLIENT_SECRET,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: process.env.DISCORD_REDIRECT_URI
+        })
+      });
+    } catch (error) {
+      console.error(`[OAuth] Discord token exchange failed (status=${Number.isInteger(error.status) ? error.status : 'network'}).`);
+      throw error;
+    }
+    const user = await discordJson('https://discord.com/api/v10/users/@me', {
       headers: { Authorization: `Bearer ${tokens.access_token}` }
     });
-    const authorizedGuilds = await discordJson('https://discord.com/api/users/@me/guilds', {
+    const authorizedGuilds = await discordJson('https://discord.com/api/v10/users/@me/guilds', {
       headers: { Authorization: `Bearer ${tokens.access_token}` }
     });
     if (!authorizedGuilds.some(hasManagePermission)) return res.redirect('/?authError=permissions');
-    await new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+    try {
+      await new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+    } catch (error) {
+      console.error('[OAuth] Could not rotate the dashboard session after sign-in.');
+      throw error;
+    }
     req.session.userId = user.id;
     req.session.username = user.global_name || user.username;
     req.session.avatar = publicUser(user).avatar;
     req.session.accessToken = tokens.access_token;
     req.session.refreshToken = tokens.refresh_token;
     req.session.tokenExpiresAt = Date.now() + Number(tokens.expires_in || 3600) * 1000;
+    await new Promise((resolve, reject) => req.session.save((error) => error ? reject(error) : resolve()));
+    console.info(`[OAuth] Sign-in completed and session saved (secureRequest=${req.secure}, proxyTrust=${trustProxy}, redisStore=${Boolean(redisClient)}).`);
     res.redirect(returnTo);
   });
   const configuredCallbackPath = oauthRedirectPath();
@@ -1468,7 +1590,11 @@ function createDashboard(client) {
 
   app.use((req, res) => sendError(res, 404, 'Route not found.'));
   app.use((error, req, res, next) => {
-    console.error(`Dashboard request failed: ${error.message}`);
+    const details = safeErrorDetails(error);
+    const route = typeof req.route?.path === 'string'
+      ? req.route.path
+      : req.path.replace(/\b\d{17,20}\b/g, ':id');
+    console.error(`Dashboard request failed (${req.method} ${route}; name=${details.name}, code=${details.code}, status=${details.status}).`);
     if (res.headersSent) return next(error);
     if (error.status === 429) {
       const waitSeconds = Math.max(1, Math.ceil((error.retryAfterMs || 5000) / 1000));
@@ -1484,12 +1610,20 @@ function createDashboard(client) {
 function startDashboard(client, options = {}) {
   const host = options.host || process.env.HOST || '0.0.0.0';
   const port = Number(options.port ?? process.env.PORT ?? 3000);
-  const server = createDashboard(client).listen(port, host, () => {
-    const address = server.address();
-    console.log(`BOT MWEN Dashboard is running at http://${host}:${address.port}`);
-  });
+  const dashboard = createDashboard(client);
+  const server = require('node:http').createServer(dashboard);
   server.on('error', (error) => {
     console.error(`Dashboard server failed to start: ${error.message}`);
+    process.exitCode = 1;
+  });
+  dashboard.locals.sessionStoreReady.then(() => {
+    server.listen(port, host, () => {
+      const address = server.address();
+      console.log(`BOT MWEN Dashboard is running at http://${host}:${address.port} (sessionStore=${dashboard.locals.sessionStoreKind}).`);
+    });
+  }).catch((error) => {
+    const details = safeErrorDetails(error);
+    console.error(`Could not connect to dashboard Redis session store (name=${details.name}, code=${details.code}).`);
     process.exitCode = 1;
   });
   return server;
@@ -1518,6 +1652,7 @@ module.exports = {
   ticketStaffRoleIds,
   ticketPermissionOverwrites,
   syncGuildTicketPermissions,
+  syncPublishedTicketPanel,
   createTicket,
   reserveTicketNumber,
   formatTicketReference

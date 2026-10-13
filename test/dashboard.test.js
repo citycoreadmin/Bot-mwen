@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -12,6 +13,11 @@ process.env.GUILD_ID = '';
 process.env.DISCORD_CLIENT_ID = '';
 process.env.DISCORD_CLIENT_SECRET = '';
 process.env.DISCORD_REDIRECT_URI = '';
+process.env.NODE_ENV = 'test';
+process.env.TRUST_PROXY = 'true';
+delete process.env.RAILWAY_PUBLIC_DOMAIN;
+process.env.RAILWAY_PROJECT_ID = 'test-railway-project';
+process.env.ALLOW_EMPTY_TICKET_DATA = 'true';
 
 const {
   startDashboard,
@@ -25,6 +31,7 @@ const {
   createTicket,
   reserveTicketNumber,
   formatTicketReference,
+  syncPublishedTicketPanel,
   beginTicketFeedback,
   chooseTicketFeedbackSatisfaction,
   submitTicketFeedback,
@@ -162,6 +169,112 @@ test('serves the dashboard and reports OAuth setup status', async () => {
   });
 });
 
+test('refuses to initialize an empty Railway ticket store without explicit first-install approval', () => {
+  const initialStores = [
+    null,
+    JSON.stringify({ version: 2, servers: {} })
+  ];
+  const serverPath = path.resolve(__dirname, '../dashboard/server.js');
+
+  for (const initialStore of initialStores) {
+    const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-empty-railway-data-'));
+    const dataFile = path.join(dataDirectory, 'servers.json');
+    if (initialStore) fs.writeFileSync(dataFile, initialStore);
+    const childEnvironment = {
+      ...process.env,
+      NODE_ENV: 'production',
+      RAILWAY_PUBLIC_DOMAIN: 'bot-mwen-test.up.railway.app',
+      BOT_MWEN_DATA_DIR: dataDirectory
+    };
+    delete childEnvironment.ALLOW_EMPTY_TICKET_DATA;
+    delete childEnvironment.DISCORD_TOKEN;
+    delete childEnvironment.DISCORD_CLIENT_SECRET;
+    delete childEnvironment.SESSION_SECRET;
+
+    try {
+      const result = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(serverPath)})`], {
+        cwd: path.resolve(__dirname, '..'),
+        env: childEnvironment,
+        encoding: 'utf8'
+      });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Refusing to (?:initialize defaults|start with an empty Railway ticket store)/);
+      assert.equal(fs.existsSync(dataFile), Boolean(initialStore));
+      if (initialStore) assert.equal(fs.readFileSync(dataFile, 'utf8'), initialStore);
+    } finally {
+      fs.rmSync(dataDirectory, { recursive: true, force: true });
+    }
+  }
+});
+
+test('requires a persistent session secret before starting in production', () => {
+  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-production-session-'));
+  const dataFile = path.join(dataDirectory, 'servers.json');
+  fs.writeFileSync(dataFile, JSON.stringify({ version: 2, servers: { [manageableGuildId]: {} } }));
+  const childEnvironment = {
+    ...process.env,
+    NODE_ENV: 'production',
+    BOT_MWEN_DATA_DIR: dataDirectory,
+    ALLOW_EMPTY_TICKET_DATA: 'true'
+  };
+  delete childEnvironment.SESSION_SECRET;
+  delete childEnvironment.DISCORD_TOKEN;
+  delete childEnvironment.DISCORD_CLIENT_SECRET;
+  const serverPath = path.resolve(__dirname, '../dashboard/server.js');
+
+  try {
+    const result = spawnSync(process.execPath, [
+      '-e',
+      `require(${JSON.stringify(serverPath)}).startDashboard({}, { host: '127.0.0.1', port: 0 })`
+    ], {
+      cwd: path.resolve(__dirname, '..'),
+      env: childEnvironment,
+      encoding: 'utf8'
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /SESSION_SECRET must be configured in production/);
+    assert.equal(fs.readFileSync(dataFile, 'utf8'), JSON.stringify({ version: 2, servers: { [manageableGuildId]: {} } }));
+  } finally {
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  }
+});
+
+test('requires Redis-backed sessions before starting in production', () => {
+  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-production-redis-'));
+  const dataFile = path.join(dataDirectory, 'servers.json');
+  fs.writeFileSync(dataFile, JSON.stringify({ version: 2, servers: { [manageableGuildId]: {} } }));
+  const childEnvironment = {
+    ...process.env,
+    NODE_ENV: 'production',
+    TRUST_PROXY: 'true',
+    SESSION_SECRET: 'test-only-session-secret',
+    BOT_MWEN_DATA_DIR: dataDirectory,
+    ALLOW_EMPTY_TICKET_DATA: 'true'
+  };
+  delete childEnvironment.REDIS_URL;
+  delete childEnvironment.DISCORD_TOKEN;
+  delete childEnvironment.DISCORD_CLIENT_SECRET;
+  const serverPath = path.resolve(__dirname, '../dashboard/server.js');
+
+  try {
+    const result = spawnSync(process.execPath, [
+      '-e',
+      `require(${JSON.stringify(serverPath)}).startDashboard({}, { host: '127.0.0.1', port: 0 })`
+    ], {
+      cwd: path.resolve(__dirname, '..'),
+      env: childEnvironment,
+      encoding: 'utf8'
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /REDIS_URL must be configured in production/);
+    assert.equal(fs.readFileSync(dataFile, 'utf8'), JSON.stringify({ version: 2, servers: { [manageableGuildId]: {} } }));
+  } finally {
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  }
+});
+
 test('does not allow configuration or bot actions without OAuth setup', async () => {
   const login = await fetch(`${baseUrl}/auth/login`);
   assert.equal(login.status, 503);
@@ -176,6 +289,51 @@ test('does not allow configuration or bot actions without OAuth setup', async ()
     body: '{}'
   });
   assert.equal(publish.status, 503);
+});
+
+test('refreshes the existing published ticket panel from its saved configuration', async () => {
+  const guildId = '1544534104152875095';
+  const panelChannelId = '1544534104152875096';
+  const panelMessageId = '1544534104152875097';
+  const config = getConfig(guildId);
+  config.panel = {
+    ...config.panel,
+    title: 'Saved support panel',
+    description: 'Saved description',
+    channelId: panelChannelId,
+    messageId: panelMessageId,
+    publishedChannelId: panelChannelId,
+    buttons: [{
+      id: 'saved_report',
+      name: 'Report Player',
+      style: 'danger',
+      emoji: '',
+      categoryId: '',
+      allowedStaffRoleIds: [],
+      questions: [{ label: 'What happened?', placeholder: '', required: true, paragraph: true }]
+    }]
+  };
+  saveConfig(config);
+  let editedPanel;
+  const message = { edit: async (payload) => { editedPanel = payload; } };
+  const channel = {
+    id: panelChannelId,
+    type: ChannelType.GuildText,
+    permissionsFor: () => ({ has: () => true }),
+    messages: { fetch: async (id) => id === panelMessageId ? message : null }
+  };
+  const guild = {
+    id: guildId,
+    channels: { fetch: async (id) => id === panelChannelId ? channel : null }
+  };
+
+  assert.equal(await syncPublishedTicketPanel(guild, config, { id: '1544534104152875098' }), true);
+  assert.equal(editedPanel.embeds[0].data.title, 'Saved support panel');
+  assert.equal(editedPanel.components[0].components[0].data.custom_id, 'ticket:create:saved_report');
+  assert.equal(editedPanel.components[0].components[0].data.label, 'Report Player');
+  assert.notEqual(editedPanel.components[0].components[0].data.disabled, true);
+  assert.equal(config.panel.messageId, panelMessageId);
+  assert.equal(config.panel.publishedChannelId, panelChannelId);
 });
 
 test('rejects unknown routes', async () => {
@@ -196,7 +354,11 @@ test('OAuth lists only manageable servers and scopes configuration to an install
   process.env.DISCORD_REDIRECT_URI = `${baseUrl}/auth/discord/callback`;
   let guildListRequests = 0;
   let rateLimitGuildList = false;
-  const dashboardMarkup = await originalFetch(`${baseUrl}/servers/${manageableGuildId}`, { redirect: 'manual' });
+  let failGuildList = false;
+  const dashboardMarkup = await originalFetch(`${baseUrl}/servers/${manageableGuildId}`, {
+    headers: { 'X-Forwarded-Proto': 'https' },
+    redirect: 'manual'
+  });
   assert.equal(dashboardMarkup.status, 200);
   assert.match(dashboardMarkup.headers.get('content-type'), /text\/html/);
   const deepLinkCookie = dashboardMarkup.headers.get('set-cookie').split(';')[0];
@@ -204,19 +366,24 @@ test('OAuth lists only manageable servers and scopes configuration to an install
     const target = new URL(url);
     if (target.hostname !== 'discord.com') return originalFetch(url, options);
     if (target.pathname === '/api/oauth2/token') {
+      const tokenRequest = new URLSearchParams(options.body);
+      assert.equal(tokenRequest.get('redirect_uri'), process.env.DISCORD_REDIRECT_URI);
       return Response.json({
         access_token: 'test-access-token',
         refresh_token: 'test-refresh-token',
         expires_in: 3600
       });
     }
-    if (target.pathname === '/api/users/@me') {
+    if (target.pathname === '/api/v10/users/@me') {
       assert.equal(options.headers.Authorization, 'Bearer test-access-token');
       return Response.json({ id: '1544534104152875024', username: 'Test Manager', avatar: null });
     }
-    if (target.pathname === '/api/users/@me/guilds') {
+    if (target.pathname === '/api/v10/users/@me/guilds') {
       assert.equal(options.headers.Authorization, 'Bearer test-access-token');
       guildListRequests += 1;
+      if (failGuildList) {
+        return Response.json({ message: 'Internal Discord test error' }, { status: 500 });
+      }
       if (rateLimitGuildList) {
         return Response.json({ message: 'Rate limited' }, {
           status: 429,
@@ -230,10 +397,12 @@ test('OAuth lists only manageable servers and scopes configuration to an install
 
   try {
     const login = await originalFetch(`${baseUrl}/auth/login`, {
-      headers: { Cookie: deepLinkCookie },
+      headers: { Cookie: deepLinkCookie, 'X-Forwarded-Proto': 'https' },
       redirect: 'manual'
     });
     assert.equal(login.status, 302);
+    assert.match(login.headers.get('set-cookie'), /; Secure;/i);
+    assert.match(login.headers.get('set-cookie'), /SameSite=Lax/i);
     const loginCookie = login.headers.get('set-cookie').split(';')[0];
     const authorizeUrl = new URL(login.headers.get('location'));
     assert.equal(authorizeUrl.searchParams.get('scope'), 'identify guilds');
@@ -241,19 +410,32 @@ test('OAuth lists only manageable servers and scopes configuration to an install
     const state = authorizeUrl.searchParams.get('state');
     assert.ok(state);
 
+    const callbackWithWrongState = await originalFetch(
+      `${process.env.DISCORD_REDIRECT_URI}?code=mock-code&state=wrong-state`,
+      { headers: { Cookie: loginCookie, 'X-Forwarded-Proto': 'https' }, redirect: 'manual' }
+    );
+    assert.equal(callbackWithWrongState.status, 302);
+    assert.equal(callbackWithWrongState.headers.get('location'), '/?authError=invalid-state');
+
     const callback = await originalFetch(
       `${process.env.DISCORD_REDIRECT_URI}?code=mock-code&state=${encodeURIComponent(state)}`,
-      { headers: { Cookie: loginCookie }, redirect: 'manual' }
+      { headers: { Cookie: loginCookie, 'X-Forwarded-Proto': 'https' }, redirect: 'manual' }
     );
     assert.equal(callback.status, 302);
     assert.equal(callback.headers.get('location'), `/servers/${manageableGuildId}`);
+    assert.match(callback.headers.get('set-cookie'), /; Secure;/i);
     const cookie = callback.headers.get('set-cookie').split(';')[0];
 
-    const callbackWithoutState = await originalFetch(process.env.DISCORD_REDIRECT_URI, { redirect: 'manual' });
+    const callbackWithoutState = await originalFetch(process.env.DISCORD_REDIRECT_URI, {
+      headers: { 'X-Forwarded-Proto': 'https' },
+      redirect: 'manual'
+    });
     assert.equal(callbackWithoutState.status, 302);
     assert.equal(callbackWithoutState.headers.get('location'), '/?authError=invalid-state');
 
-    const listed = await originalFetch(`${baseUrl}/api/servers`, { headers: { Cookie: cookie } });
+    const listed = await originalFetch(`${baseUrl}/api/servers`, {
+      headers: { Cookie: cookie, 'X-Forwarded-Proto': 'https' }
+    });
     assert.equal(listed.status, 200);
     const { servers, botReady } = await listed.json();
     assert.equal(botReady, true);
@@ -266,7 +448,7 @@ test('OAuth lists only manageable servers and scopes configuration to an install
     assert.equal(guildListRequests, 2, 'OAuth and server sync should use the session access token');
 
     const managementPage = await originalFetch(`${baseUrl}/servers/${manageableGuildId}`, {
-      headers: { Cookie: cookie }
+      headers: { Cookie: cookie, 'X-Forwarded-Proto': 'https' }
     });
     assert.equal(managementPage.status, 200);
     assert.match(managementPage.headers.get('content-type'), /text\/html/);
@@ -292,6 +474,23 @@ test('OAuth lists only manageable servers and scopes configuration to an install
     assert.match((await rateLimitedSync.json()).error, /wait 2 seconds, then sync again/);
     assert.equal(guildListRequests, 4);
     rateLimitGuildList = false;
+    failGuildList = true;
+    const originalConsoleError = console.error;
+    const diagnostics = [];
+    console.error = (...values) => diagnostics.push(values.join(' '));
+    try {
+      const failedSync = await originalFetch(`${baseUrl}/api/servers`, { headers: { Cookie: cookie } });
+      assert.equal(failedSync.status, 500);
+      assert.deepEqual(await failedSync.json(), {
+        error: 'The dashboard request failed. Check the server log for details.'
+      });
+    } finally {
+      console.error = originalConsoleError;
+      failGuildList = false;
+    }
+    assert.match(diagnostics.join('\n'), /GET \/api\/servers/);
+    assert.match(diagnostics.join('\n'), /status=500/);
+    assert.doesNotMatch(diagnostics.join('\n'), /test-access-token|test-refresh-token|Internal Discord test error/);
 
     const selected = await originalFetch(`${baseUrl}/api/servers/${manageableGuildId}/select`, {
       method: 'POST',
@@ -316,7 +515,7 @@ test('OAuth lists only manageable servers and scopes configuration to an install
       headers: { Cookie: cookie }
     });
     assert.equal(configResponse.status, 200);
-    assert.equal(guildListRequests, 4, 'Manage, configuration, and Discord data should reuse recent verified permissions');
+    assert.equal(guildListRequests, 5, 'Manage, configuration, and Discord data should reuse recent verified permissions');
     const config = await configResponse.json();
     assert.deepEqual(config.ticketStats, { total: 0, open: 0, awaitingFeedback: 0, closed: 0, deleted: 0 });
     const generalButton = {
@@ -1297,7 +1496,8 @@ test('persists different configurations under separate Discord server IDs', () =
     '1544534104152875067',
     '1544534104152875075',
     '1544534104152875083',
-    '1544534104152875090'
+    '1544534104152875090',
+    '1544534104152875095'
   ].sort());
 });
 

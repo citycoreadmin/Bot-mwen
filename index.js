@@ -25,6 +25,7 @@ const {
   formatTicketReference,
   isTicketStaff,
   syncGuildTicketPermissions,
+  syncPublishedTicketPanel,
   createTicket,
   beginTicketFeedback,
   scheduleTicketFeedback,
@@ -295,6 +296,7 @@ async function handleInteraction(interaction) {
     const buttonId = interaction.customId.slice('ticket:create:'.length);
     const button = config.panel.buttons.find((item) => item.id === buttonId);
     if (!button) {
+      console.warn(`[ticket:${config.guildId}] Panel button rejected because its ID is not in the loaded configuration (configuredButtons=${config.panel.buttons.length}). Verify the persistent ticket data mount.`);
       await interaction.reply({ content: 'This ticket option is no longer available.', ephemeral: true });
       return;
     }
@@ -400,6 +402,12 @@ client.once(Events.ClientReady, async () => {
   console.log(`BOT MWEN is installed in ${client.guilds.cache.size} Discord server(s).`);
   for (const guild of client.guilds.cache.values()) {
     const config = getConfig(guild.id);
+    console.info(`[storage] Server ticket configuration ready (buttons=${config.panel.buttons.length}, savedTickets=${config.tickets.length}, panelChannelConfigured=${Boolean(config.panel.channelId)}, panelPublished=${Boolean(config.panel.messageId && config.panel.publishedChannelId)}).`);
+    try {
+      await syncPublishedTicketPanel(guild, config, client.user);
+    } catch (error) {
+      console.error(`Could not refresh the saved ticket panel for ${guild.name} (${guild.id}): ${error.message}`);
+    }
     try {
       await syncGuildTicketPermissions(guild, config, client.user.id);
     } catch (error) {
@@ -420,6 +428,9 @@ client.on(Events.GuildCreate, (guild) => {
   const config = getConfig(guild.id);
   console.log(`BOT MWEN joined ${guild.name} (${guild.id}).`);
   if (client.isReady()) {
+    syncPublishedTicketPanel(guild, config, client.user).catch((error) => {
+      console.error(`Could not refresh the saved ticket panel for ${guild.name} (${guild.id}): ${error.message}`);
+    });
     for (const ticket of config.tickets) {
       if (ticket.status !== 'awaiting_feedback') continue;
       try {

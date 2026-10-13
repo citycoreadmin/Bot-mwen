@@ -29,7 +29,7 @@ npm install
 npm start
 ```
 
-Open <http://127.0.0.1:3000>. The default bind address is local-only. For a public HTTPS deployment, set `HOST`, `DASHBOARD_ORIGIN`, and (when behind a trusted reverse proxy) `TRUST_PROXY=true`, and configure the matching HTTPS OAuth callback URL. Use a persistent `SESSION_SECRET` and protect the host and `dashboard/data` directory. Sessions use HttpOnly, SameSite cookies and OAuth state verification; the default session store is process-local, so users sign in again after restart and the dashboard should run as a single process.
+Open <http://127.0.0.1:3000>. The default bind address is local-only. For a public HTTPS deployment, set `HOST`, `DASHBOARD_ORIGIN`, and configure the matching HTTPS OAuth callback URL. Set `TRUST_PROXY=true` behind a trusted HTTPS reverse proxy such as Railway. Production startup requires `TRUST_PROXY=true`, a persistent `SESSION_SECRET`, and `REDIS_URL`; Redis-backed sessions are necessary for OAuth state and login sessions to survive restarts and work across replicas. Cookies remain HttpOnly and SameSite=Lax, and OAuth state validation remains enabled.
 
 Run the automated checks with:
 
@@ -50,12 +50,16 @@ Set these variables in the Railway service's **Variables** settings; never commi
 - `DISCORD_CLIENT_SECRET` — Discord OAuth client secret.
 - `DISCORD_REDIRECT_URI` — `https://<your-railway-domain>/auth/callback`; add this exact URL to the Discord Developer Portal OAuth2 redirect URLs.
 - `SESSION_SECRET` — long random secret; generate a value locally with `openssl rand -hex 32`.
+- `NODE_ENV` — `production`, so the dashboard uses secure cookies. The application refuses to start in production without `SESSION_SECRET`, `TRUST_PROXY=true`, and `REDIS_URL`.
 - `HOST` — `0.0.0.0`.
 - `DASHBOARD_ORIGIN` — `https://<your-railway-domain>` with no trailing slash.
-- `TRUST_PROXY` — `true`, so secure cookies and HTTPS origin checks work behind Railway's proxy.
+- `TRUST_PROXY` — required as `true` for Railway's trusted HTTPS proxy so the app recognizes forwarded HTTPS requests and issues Secure cookies.
 - `BOT_MWEN_DATA_DIR` — `/app/dashboard/data`.
+- `REDIS_URL` — required in production; add a Redis service and set this to its private connection URL so OAuth state and sessions survive restarts and work across replicas.
 
-Add a Railway **Volume** mounted at `/app/dashboard/data`. This directory contains the per-server ticket counters/configurations and private transcripts; without a persistent volume, Railway redeploys or restarts can lose that data. Do not put the contents of `dashboard/data` in GitHub. If migrating existing server data, transfer it to the mounted volume using a secure, private method. `PORT` is supplied by Railway automatically and should not be set to a fixed value.
+Add a Railway **Volume** mounted at `/app/dashboard/data`. This directory contains the per-server ticket counters/configurations and private transcripts; without a persistent volume, Railway redeploys or restarts can lose that data. Do not put the contents of `dashboard/data` in GitHub. The bot now refuses to start in a Railway production environment if this configuration file is missing or empty, rather than silently replacing the saved settings with defaults. Do not enable `ALLOW_EMPTY_TICKET_DATA` for this existing installation; it is only for an intentional first-ever setup. If migrating existing server data, transfer it to the mounted volume using a secure, private method. `PORT` is supplied by Railway automatically and should not be set to a fixed value.
+
+After changing the OAuth or session variables, redeploy the Railway service. Set `DISCORD_REDIRECT_URI` to the exact public callback URL (for example, `https://<your-railway-domain>/auth/callback`) and register the identical URL in the Discord Developer Portal. The dashboard logs whether proxy-aware secure cookies and Redis sessions are active, and records OAuth state failure categories without logging OAuth codes, tokens, or cookies.
 
 To connect and publish the repository after creating it on GitHub:
 
