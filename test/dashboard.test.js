@@ -209,7 +209,8 @@ test('refuses to initialize an empty Railway ticket store without explicit first
 });
 
 test('uses DATA_DIR as a Railway volume path and preserves the empty-store startup guard', () => {
-  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-data-dir-alias-'));
+  const parentDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-data-dir-alias-'));
+  const dataDirectory = path.join(parentDirectory, 'mounted-volume');
   const childEnvironment = {
     ...process.env,
     NODE_ENV: 'production',
@@ -233,9 +234,41 @@ test('uses DATA_DIR as a Railway volume path and preserves the empty-store start
     assert.match(result.stderr, new RegExp(`Persistent ticket data was not found at ${dataDirectory.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/servers\\.json`));
     assert.match(result.stderr, /Set BOT_MWEN_DATA_DIR or DATA_DIR to the exact volume mount path/);
     assert.match(result.stdout, /source=DATA_DIR/);
-    assert.equal(fs.existsSync(path.join(dataDirectory, 'servers.json')), false);
+    assert.equal(fs.existsSync(dataDirectory), false);
   } finally {
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    fs.rmSync(parentDirectory, { recursive: true, force: true });
+  }
+});
+
+test('treats Railway service identity as production and does not create a missing data directory', () => {
+  const parentDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-railway-service-'));
+  const dataDirectory = path.join(parentDirectory, 'volume');
+  const childEnvironment = {
+    ...process.env,
+    NODE_ENV: 'production',
+    RAILWAY_SERVICE_ID: 'test-service-id',
+    BOT_MWEN_DATA_DIR: dataDirectory
+  };
+  delete childEnvironment.RAILWAY_PUBLIC_DOMAIN;
+  delete childEnvironment.RAILWAY_PROJECT_ID;
+  delete childEnvironment.DATA_DIR;
+  delete childEnvironment.ALLOW_EMPTY_TICKET_DATA;
+  delete childEnvironment.DISCORD_TOKEN;
+  delete childEnvironment.DISCORD_CLIENT_SECRET;
+  delete childEnvironment.SESSION_SECRET;
+  const serverPath = path.resolve(__dirname, '../dashboard/server.js');
+
+  try {
+    const result = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(serverPath)})`], {
+      cwd: path.resolve(__dirname, '..'),
+      env: childEnvironment,
+      encoding: 'utf8'
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Persistent ticket data was not found/);
+    assert.equal(fs.existsSync(dataDirectory), false);
+  } finally {
+    fs.rmSync(parentDirectory, { recursive: true, force: true });
   }
 });
 

@@ -70,13 +70,16 @@ function writeConfigs() {
 
 function requireExplicitEmptyTicketStore() {
   return process.env.NODE_ENV === 'production' &&
-    Boolean(process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RAILWAY_PROJECT_ID) &&
+    Boolean(
+      process.env.RAILWAY_PUBLIC_DOMAIN ||
+      process.env.RAILWAY_PROJECT_ID ||
+      process.env.RAILWAY_SERVICE_ID
+    ) &&
     process.env.ALLOW_EMPTY_TICKET_DATA !== 'true';
 }
 
 function loadConfigs() {
   console.info(`[storage] Ticket data directory selected (source=${dataDirectorySource}, configured=${Boolean(configuredDataDirectory)}, serversFilePresent=${fs.existsSync(dataFile)}, legacyFilePresent=${fs.existsSync(legacyDataFile)}).`);
-  fs.mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   try {
     const stored = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     if (stored.version === 2 && stored.servers && typeof stored.servers === 'object' && !Array.isArray(stored.servers)) {
