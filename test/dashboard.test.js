@@ -186,6 +186,7 @@ test('refuses to initialize an empty Railway ticket store without explicit first
       RAILWAY_PUBLIC_DOMAIN: 'bot-mwen-test.up.railway.app',
       BOT_MWEN_DATA_DIR: dataDirectory
     };
+    delete childEnvironment.DATA_DIR;
     delete childEnvironment.ALLOW_EMPTY_TICKET_DATA;
     delete childEnvironment.DISCORD_TOKEN;
     delete childEnvironment.DISCORD_CLIENT_SECRET;
@@ -204,6 +205,66 @@ test('refuses to initialize an empty Railway ticket store without explicit first
     } finally {
       fs.rmSync(dataDirectory, { recursive: true, force: true });
     }
+  }
+});
+
+test('uses DATA_DIR as a Railway volume path and preserves the empty-store startup guard', () => {
+  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-data-dir-alias-'));
+  const childEnvironment = {
+    ...process.env,
+    NODE_ENV: 'production',
+    RAILWAY_PUBLIC_DOMAIN: 'bot-mwen-test.up.railway.app',
+    DATA_DIR: dataDirectory
+  };
+  delete childEnvironment.BOT_MWEN_DATA_DIR;
+  delete childEnvironment.ALLOW_EMPTY_TICKET_DATA;
+  delete childEnvironment.DISCORD_TOKEN;
+  delete childEnvironment.DISCORD_CLIENT_SECRET;
+  delete childEnvironment.SESSION_SECRET;
+  const serverPath = path.resolve(__dirname, '../dashboard/server.js');
+
+  try {
+    const result = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(serverPath)})`], {
+      cwd: path.resolve(__dirname, '..'),
+      env: childEnvironment,
+      encoding: 'utf8'
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, new RegExp(`Persistent ticket data was not found at ${dataDirectory.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/servers\\.json`));
+    assert.match(result.stderr, /Set BOT_MWEN_DATA_DIR or DATA_DIR to the exact volume mount path/);
+    assert.match(result.stdout, /source=DATA_DIR/);
+    assert.equal(fs.existsSync(path.join(dataDirectory, 'servers.json')), false);
+  } finally {
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  }
+});
+
+test('allows missing Railway ticket data only with explicit first-install approval', () => {
+  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-mwen-first-install-'));
+  const childEnvironment = {
+    ...process.env,
+    NODE_ENV: 'production',
+    RAILWAY_PUBLIC_DOMAIN: 'bot-mwen-test.up.railway.app',
+    BOT_MWEN_DATA_DIR: dataDirectory,
+    ALLOW_EMPTY_TICKET_DATA: 'true'
+  };
+  delete childEnvironment.DATA_DIR;
+  delete childEnvironment.DISCORD_TOKEN;
+  delete childEnvironment.DISCORD_CLIENT_SECRET;
+  delete childEnvironment.SESSION_SECRET;
+  const serverPath = path.resolve(__dirname, '../dashboard/server.js');
+
+  try {
+    const result = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(serverPath)})`], {
+      cwd: path.resolve(__dirname, '..'),
+      env: childEnvironment,
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /source=BOT_MWEN_DATA_DIR/);
+    assert.equal(fs.existsSync(path.join(dataDirectory, 'servers.json')), false);
+  } finally {
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
   }
 });
 

@@ -15,7 +15,13 @@ const {
 } = require('discord.js');
 
 const app = express();
-const dataDirectory = process.env.BOT_MWEN_DATA_DIR || path.join(__dirname, 'data');
+const configuredDataDirectory = process.env.BOT_MWEN_DATA_DIR?.trim() || process.env.DATA_DIR?.trim();
+const dataDirectory = configuredDataDirectory || path.join(__dirname, 'data');
+const dataDirectorySource = process.env.BOT_MWEN_DATA_DIR?.trim()
+  ? 'BOT_MWEN_DATA_DIR'
+  : process.env.DATA_DIR?.trim()
+    ? 'DATA_DIR'
+    : 'default';
 const dataFile = path.join(dataDirectory, 'servers.json');
 const legacyDataFile = path.join(dataDirectory, 'tickets.json');
 const transcriptsDirectory = path.join(dataDirectory, 'transcripts');
@@ -69,6 +75,7 @@ function requireExplicitEmptyTicketStore() {
 }
 
 function loadConfigs() {
+  console.info(`[storage] Ticket data directory selected (source=${dataDirectorySource}, configured=${Boolean(configuredDataDirectory)}, serversFilePresent=${fs.existsSync(dataFile)}, legacyFilePresent=${fs.existsSync(legacyDataFile)}).`);
   fs.mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
   try {
     const stored = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
@@ -102,7 +109,7 @@ function loadConfigs() {
   } catch (error) {
     if (error.code === 'ENOENT') {
       if (requireExplicitEmptyTicketStore()) {
-        throw new Error(`Persistent ticket data was not found at ${dataFile}. Refusing to initialize defaults on Railway; verify the volume mount and BOT_MWEN_DATA_DIR. Set ALLOW_EMPTY_TICKET_DATA=true only for a deliberate first-time installation.`);
+        throw new Error(`Persistent ticket data was not found at ${dataFile}. Refusing to initialize defaults on Railway; verify that the volume is mounted at the selected data directory and that it contains servers.json (or the legacy tickets.json). Set BOT_MWEN_DATA_DIR or DATA_DIR to the exact volume mount path. Set ALLOW_EMPTY_TICKET_DATA=true only after confirming this is a deliberate first-time installation with no existing ticket data to preserve.`);
       }
       console.warn(`[storage] No existing ticket configuration found (file=${dataFile}); the bot can create an empty store.`);
       return {};
